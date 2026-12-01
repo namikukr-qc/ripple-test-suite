@@ -55,12 +55,21 @@ set(KLEIDIAI_F32_GEMV_SOURCES
   ${kleidiai_SOURCE_DIR}/kai/ukernels/matmul/matmul_clamp_f32_f32_f32p/kai_matmul_clamp_f32_f32_f32p2vlx1b_1x8vl_sme_mla_asm.S
 )
 
+set(KLEIDIAI_I8_GEMV_SOURCES
+  ${kleidiai_SOURCE_DIR}/kai/ukernels/matmul/matmul_clamp_qai8_qai8_qsi8cxp/kai_matmul_clamp_qai8_qai8_qsi8cxp2vlx4sb_1x16vl_sme2_dot.c
+  ${kleidiai_SOURCE_DIR}/kai/ukernels/matmul/matmul_clamp_qai8_qai8_qsi8cxp/kai_matmul_clamp_qai8_qai8_qsi8cxp2vlx4sb_1x16vl_sme2_dot_asm.S
+  ${kleidiai_SOURCE_DIR}/kai/ukernels/matmul/pack/kai_rhs_pack_kxn_qsi8cxp2vlx4sb_qs8cx_f32_i32_sme.c
+  ${kleidiai_SOURCE_DIR}/kai/ukernels/matmul/pack/kai_rhs_pack_kxn_qsi8cxp2vlx4sb_qs8cx_f32_i32_sme_asm.S
+)
+
 set(RIPPLE_GEMV_SOURCES
   gemv_f32_test.cpp
+  gemv_i8_test.cpp
 )
 
 target_sources(aarch64_perf_tests PRIVATE
   ${KLEIDIAI_F32_GEMV_SOURCES}
+  ${KLEIDIAI_I8_GEMV_SOURCES}
   ${RIPPLE_GEMV_SOURCES}
 )
 
