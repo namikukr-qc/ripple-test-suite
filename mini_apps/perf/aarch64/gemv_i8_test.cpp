@@ -79,7 +79,7 @@ void ripple_vecmat_i8_i8_i8p_ssve_sdot(const int8_t *a, const int8_t *b,
         // load bias
         int32_t tmp = bias_ptr[ti];
         for (size_t g = 0; g < k_groups; ++g) {
-            int8_t weights = __builtin_ripple_reinterp_i8_i32(
+            int8_t weights = __builtin_ripple_reinterp_i8(
                 B_int8, weight_ptr[g * block_dim + ti]);
             tmp = sdot_i8(tmp, a_i32[g], weights);
         }
