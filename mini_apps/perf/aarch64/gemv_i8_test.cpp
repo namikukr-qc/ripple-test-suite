@@ -22,6 +22,8 @@
 #include "kai/ukernels/matmul/matmul_clamp_qai8_qai8_qsi8cxp/kai_matmul_clamp_qai8_qai8_qsi8cxp2vlx4sb_1x16vl_sme2_dot.h"
 #include "kai/ukernels/matmul/pack/kai_rhs_pack_kxn_qsi8cxp2vlx4sb_qs8cx_f32_i32_sme.h"
 
+#include "ripple_vecmat_i8_veclib.h"
+
 #define TILE_SIZE 16
 #define BLOCK_DIM (TILE_SIZE * 2)
 // Number of int8 K values consumed by one SDOT lane.
@@ -60,34 +62,26 @@ void ripple_vecmat_i8_i8_i8p_ssve_sdot(const int8_t *a, const int8_t *b,
         VEC, block_dim, 1, 1, 1, 1, 1, 1, 1, 1, 1);
     ripple_block_t B_int8 = (ripple_block_t)__builtin_ripple_set_shape(
         VEC, block_dim * diff, 1, 1, 1, 1, 1, 1, 1, 1, 1);
-    ripple_block_t B_int8_mat = (ripple_block_t)__builtin_ripple_set_shape(
-        VEC, diff, block_dim, 1, 1, 1, 1, 1, 1, 1, 1);
-    ripple_block_t B_exp = (ripple_block_t)__builtin_ripple_set_shape(
-        VEC, diff, 1, 1, 1, 1, 1, 1, 1, 1, 1);
-    const int8_t *tile = b;
+    auto* a_i32 = reinterpret_cast<const int32_t *>(a);
+    const int8_t* tile = b;
     const size_t k_groups = (k + K_GROUP - 1) / K_GROUP;
     const size_t stride = (k_groups + 2) * (block_dim * diff);
     // We tile across n, chunking it by block_dim.
     size_t n_idx;
     __builtin_prefetch(a, 0, /*locality*/ 2);
     for (n_idx = 0; n_idx + block_dim <= n; n_idx += block_dim) {
-        auto *bias_ptr = reinterpret_cast<const int32_t *>(tile);
-        auto *weight_ptr =
-            reinterpret_cast<const int8_t *>(tile + block_dim * diff);
-        auto *scale_ptr = reinterpret_cast<const float32_t *>(
-            weight_ptr + (k_groups * block_dim * diff));
+        auto* bias_ptr = reinterpret_cast<const int32_t *>(tile);
+        auto* weight_ptr =
+            reinterpret_cast<const int32_t *>(tile + block_dim * diff);
+        auto* scale_ptr = reinterpret_cast<const float32_t *>(
+            weight_ptr + (k_groups * block_dim));
+        size_t ti = ripple_id(B, 0);
         // load bias
-        size_t ti = __builtin_ripple_get_index(B, 0);
-        size_t ti_int8 = __builtin_ripple_get_index(B_int8, 0);
-        size_t group_idx = __builtin_ripple_get_index(B_exp, 0);
         int32_t tmp = bias_ptr[ti];
         for (size_t g = 0; g < k_groups; ++g) {
-            int8_t weight = __builtin_ripple_reshape_i8(
-                B_int8_mat, weight_ptr[g * block_dim * diff + ti_int8]);
-            // reduce along dimension 1, reshape
-            int32_t res = __builtin_ripple_reduceadd_i32(
-                1, weight * a[g * diff + group_idx]);
-            tmp += __builtin_ripple_reshape_i32(B, res);
+            int8_t weights = __builtin_ripple_reinterp_i8_i32(
+                B_int8, weight_ptr[g * block_dim + ti]);
+            tmp = sdot_i8(tmp, a_i32[g], weights);
         }
         float32_t scale = scale_ptr[ti];
         // clamp and store
@@ -101,23 +95,18 @@ void ripple_vecmat_i8_i8_i8p_ssve_sdot(const int8_t *a, const int8_t *b,
     // only shows a high impact at smaller sizes; at larger sizes the performance
     // is dominated by the hot inner loop and not the store masking.
     if (n_idx < n) {
-        auto *bias_ptr = reinterpret_cast<const int32_t *>(tile);
-        auto *weight_ptr =
-            reinterpret_cast<const int8_t *>(tile + block_dim * diff);
-        auto *scale_ptr = reinterpret_cast<const float32_t *>(
-            weight_ptr + (k_groups * block_dim * diff));
+        auto* bias_ptr = reinterpret_cast<const int32_t *>(tile);
+        auto* weight_ptr =
+            reinterpret_cast<const int32_t *>(tile + block_dim * diff);
+        auto* scale_ptr = reinterpret_cast<const float32_t *>(
+            weight_ptr + (k_groups * block_dim));
+        size_t ti = ripple_id(B, 0);
         // load bias
-        size_t ti = __builtin_ripple_get_index(B, 0);
-        size_t ti_int8 = __builtin_ripple_get_index(B_int8, 0);
-        size_t group_idx = __builtin_ripple_get_index(B_exp, 0);
         int32_t tmp = bias_ptr[ti];
         for (size_t g = 0; g < k_groups; ++g) {
-            int8_t weight = __builtin_ripple_reshape_i8(
-                B_int8_mat, weight_ptr[g * block_dim * diff + ti_int8]);
-            // reduce along dimension 1, reshape
-            int32_t res = __builtin_ripple_reduceadd_i32(
-                1, weight * a[g * diff + group_idx]);
-            tmp += __builtin_ripple_reshape_i32(B, res);
+            int8_t weights = __builtin_ripple_reinterp_i8_i32(
+                B_int8, weight_ptr[g * block_dim + ti]);
+            tmp = sdot_i8(tmp, a_i32[g], weights);
         }
         float32_t scale = scale_ptr[ti];
         // clamp and store
